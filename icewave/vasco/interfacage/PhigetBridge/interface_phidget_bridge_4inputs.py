@@ -6,14 +6,14 @@ import time
 import os
 from pathlib import Path
 #%%
-# %matplotlib qt
+%matplotlib qt
 #%%
 ####################################
 def create_default_dict_param():
     default_params = {}
 
-    default_params['save'] = False
-    default_params['name_output_file'] = "C:/Users/Vasco Zanchi/Desktop/CASCADE26/calibration_capteur_force/loadcell_n1080/discharge_loadcell_n1080_mass788g_3.txt"
+    default_params['save'] = True
+    default_params['name_output_file'] = "C:/Users/Vasco Zanchi/Desktop/CASCADE26/calibration_capteur_force/loadcell_n1080/20261101/calib1.txt"
   
     default_params['TIME_OUT'] = 5000  # 5s before it throws a timeout exception
     default_params['DATA_INTERVAL'] = 50  # 1000ms sample frequency
@@ -21,7 +21,7 @@ def create_default_dict_param():
     default_params['dt'] = 0.1 # number of seconds before updating the figure
     default_params['remove_interval'] = 20 # in seconds
 
-    default_params['channels2plot'] = [0,1,2,3] # on schoisit les channels qui nous intéresse (par exemple si il y a un appareil seulement sur ch0 on met [0])
+    default_params['channels2plot'] = [0] # on schoisit les channels qui nous intéresse (par exemple si il y a un appareil seulement sur ch0 on met [0])
 
     default_params['A0'] = 1
     default_params['B0'] = 0

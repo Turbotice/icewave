@@ -3,25 +3,36 @@ import matplotlib.pyplot as plt
 from Phidget22.Phidget import *
 from Phidget22.Devices.VoltageRatioInput import *
 import time
+from datetime import datetime
 import os
 #%%
-#%matplotlib qt
+%matplotlib qt
 #%%
 
-# --- Configuration ---
-name_output_file = r"C:\Users\Vasco Zanchi\Desktop\CASCADE26\tests_interfacage_test_bresilien\20261016\tests_bresilens\PhidgetBridge\test1.txt"
+# inputs
+freq_acq = 20 # Hz
+sample_num = 18
+remove_interval = 20  # Intervalle de suppression des points (en secondes)
+date_now = datetime.now()
+actual_time = date_now.strftime("%H%M%S") 
+actual_time = date_now.strftime("%H-%M-%S")
+
+date_folder = date_now.strftime("%Y%m%d")  # Dynamique : "20261104"
+
+# --- Chemin du fichier de sortie ---
+name_output_file = f"C:/Users/Vasco Zanchi/Desktop/CASCADE26/data/{date_folder}/presse/PhidgetBridge/sample{sample_num}_{freq_acq}Hz_{actual_time}_.txt"
+
 save = True
 
 TIME_OUT = 5000  # 5s timeout
 DATA_INTERVAL = 50  # 50ms sample frequency
-remove_interval = 20  # Intervalle de suppression des points (en secondes)
-dt = 0.01  # Temps entre les mises à jour (plus petit pour fluidité)
+dt = 1/freq_acq  # Temps entre les mises à jour (plus petit pour fluidité)
 
 channels2plot = [0]  # Canaux à tracer
 
 # Coefficients pour chaque canal
-A = [1, 1, 1, 1]
-B = [0, 0, 0, 0]
+A = [2.053420348092271e-06, 1, 1, 1]
+B = [2.752485554320243e-05, 0, 0, 0]
 
 # --- Initialisation du fichier ---
 if save:
