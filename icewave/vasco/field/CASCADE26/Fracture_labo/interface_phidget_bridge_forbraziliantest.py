@@ -11,13 +11,13 @@ import os
 
 # inputs
 freq_acq = 20 # Hz
-sample_num = 18
-remove_interval = 20  # Intervalle de suppression des points (en secondes)
+sample_num = 3
+remove_interval = 60  # Intervalle de suppression des points (en secondes)
 date_now = datetime.now()
 actual_time = date_now.strftime("%H%M%S") 
 actual_time = date_now.strftime("%H-%M-%S")
 
-date_folder = date_now.strftime("%Y%m%d")  # Dynamique : "20261104"
+date_folder = date_now.strftime("%m%d")  # Dynamique : "1104"
 
 # --- Chemin du fichier de sortie ---
 name_output_file = f"C:/Users/Vasco Zanchi/Desktop/CASCADE26/data/{date_folder}/presse/PhidgetBridge/sample{sample_num}_{freq_acq}Hz_{actual_time}_.txt"

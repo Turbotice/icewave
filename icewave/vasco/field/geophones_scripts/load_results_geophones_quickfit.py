@@ -14,8 +14,8 @@ from scipy.interpolate import interp1d
 plt.close('all')
 
 year = '2026'
-date = '0206' #date format, 'mmdd'
-acqu_numb = '0001' #acquisition number 
+date = '1112' #date format, 'mmdd'
+acqu_numb = '0002' #acquisition number 
 equation = 'stein'
 
 ordi = 'dell_vasco'
@@ -28,7 +28,9 @@ elif ordi=='babasse':
 elif ordi=='dell_vasco':
     #path2data = f'D:/copie_BicWin25_geophones/Data/{date}/Geophones/'
     #path2data = f'F:/bicwin26/data/{date}/Geophones/'
-    path2data = f'H:/data/{date}/Geophones/'
+    #path2data = f'H:/data/{date}/Geophones/'
+    path2data = f"//10.0.0.10/Data/Mizof/Data/103/Geophones/"
+    path2data = f"//10.0.0.10/Data/Mizof/Data/302/Geophones/"
     #path2data = f'B:/Data/{date}/Geophones/'
 # path2data = 'C:/Users/sebas/icewave/icewave/sebastien/geophones/updatescriptspython/0211/Geophones/'
 # path2data = '/Users/moreaul/Documents/Travail/Projets_Recherche/MSIM/data/' +year+'_BICWIN/'
@@ -106,6 +108,7 @@ plt.legend()
 plt.title('Comparison and Average of kQS1 and kQS2')
 plt.savefig(f'{path2data}/Figures/plot_flexural_bidir_acq{int(acqu_numb)}.pdf',dpi=300)
 plt.savefig(f'{path2data}/Figures/plot_flexural_bidir_acq{int(acqu_numb)}.png',dpi=300)
+#plt.loglog()
 plt.show()
 
 #%% Load data for inversion 

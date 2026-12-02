@@ -32,8 +32,8 @@ from icewave.vasco.tools.clickonfigures import get_n_points_anyfigure
 
 #%% Set parameters 
 year = '2026'
-date = '0213' #date format, 'mmdd'
-acqu_numb = '0001' #acquisition number 
+date = '1112' #date format, 'mmdd'
+acqu_numb = '0002' #acquisition number 
 
 ordi = 'dell_vasco'
 
@@ -42,7 +42,10 @@ if ordi == 'babasse':
 elif ordi == 'dell_vasco':
 #    path2data = f'B:/Data/{date}/Geophones/'
     #path2data = f'D:/copie_BicWin25_geophones/Data/{date}/Geophones/'
-    path2data = f'H:/data/{date}/Geophones/'
+    #path2data = f'H:/data/{date}/Geophones/'
+    #path2data = f"//10.0.0.10/Data/Mizof/Data/103/Geophones/"
+    path2data = f"//10.0.0.10/Data/Mizof/Data/302/Geophones/"
+
 elif ordi == 'adour':
     path2data = f'/media/turbots/Shack25/Data/{date}/Geophones/'
 
@@ -54,7 +57,8 @@ if not os.path.isdir(fig_folder):
 if ordi=='babasse':    
     geophones_table_path = 'C:/Users/sebas/git/icewave/sebastien/geophones/geophones_table'
 elif ordi=='dell_vasco':
-    geophones_table_path = f'X:/Banquise/Vasco/Startup_kit_Stage_MSIM/data/geophones_table' # arborescence sur storageshared
+    #geophones_table_path = f'X:/Banquise/Vasco/Startup_kit_Stage_MSIM/data/geophones_table' # arborescence sur storageshared
+    geophones_table_path = r"\\10.0.0.10\Data\Mizof\General\Geophones\geophones_table.txt"
 elif ordi=='adour':
     geophones_table_path = f'/media/turbots/DATA/thiou/storageshared/Banquise/Vasco/Startup_kit_Stage_MSIM/data/geophones_table'
 
@@ -63,7 +67,7 @@ composante = 'N'
 
 #files need to be organised as: data/0210/Geophones/0001/minised files
 
-geophones_spacing = 5 # space between geophones, in meters 
+geophones_spacing = 3 # space between geophones, in meters 
 signal_length = 1 # duration in seconds 
 channel_dic = {
     1: "N",
@@ -325,7 +329,7 @@ else:
 # ch = channel_dic[channel]
 flexure_wave = composante == 'Z' # 1 to pick the dispersion curves of the flexure wave, 0 to pick those of the other 2 modes
 horizontal_wave = not flexure_wave
-direction = 1 # 1 ou 2 
+direction = 2 # 1 ou 2 
 # assign a string to S values depending on the direction
 if direction == 1 :
     S1 = '101' 
@@ -442,7 +446,7 @@ F, K_uwp = np.meshgrid(f, k_uwp)
 ################################################
 
 vmin = 0     # Minimum value for colormap
-vmax = 1     # Maximum value for colormap (adjust as needed)
+vmax = 0.8     # Maximum value for colormap (adjust as needed)
 ymin = 0  # Minimum frequency
 ymax = 400  # Maximum frequency
 xmin = 0  # Minimum wavenumber
@@ -468,8 +472,10 @@ fig, ax1 = plt.subplots(1, 1, figsize=fig_size)
 #-----------------------------------------------
 # Set parameters 
 threshold = 0.2 # minimum relative amplitude to detect a local maximum in the dispersion relation FK plot 
-precision_k = [0.03,0.025] # precision over k values (when searching for a local maximum)
-precision_k = [0.1,0.1] # precision over k values (when searching for a local maximum)
+if composante=='Z':
+    precision_k = [0.03,0.025] # precision over k values (when searching for a local maximum)
+else:
+    precision_k = [0.1,0.1] # precision over k values (when searching for a local maximum)
 
 prec = precision_k[flexure_wave]
 # 0: horizontal_wave 1: flexure_wave
