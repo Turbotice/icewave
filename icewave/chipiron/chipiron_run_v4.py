@@ -1,5 +1,5 @@
 """
-chipiron_run_v3.py -- tunable motor program for Chipiron: holds, ramps, staircases, up/down cycles, repeats,
+chipiron_run_v4.py -- tunable motor program for Chipiron: holds, ramps, staircases, up/down cycles, repeats,
 or a CSV made by chipiron_ramp_planner_v3.py.  
 
 HOW IT WORKS
@@ -78,8 +78,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import chipiron_helpers_v3 as cm
-from chipiron_helpers_v3 import ask, ask_float, ask_int, ask_yn, q
+import chipiron_helpers_v4 as cm
+from chipiron_helpers_v4 import ask, ask_float, ask_int, ask_yn, q
 
 SONG = "test.mp3"
 RAMP_DT_DEFAULT = 1.0        # s between two commands during a ramp
@@ -104,7 +104,7 @@ def execute(rows, cfg, link, song=False, reset=True):
             wait = t0 + t_ev - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
-            link.send(f"c{cm.fmt_duty(r['duty'])}")
+            link.send(f"c{cm.fmt_duty(r['duty'])}", note=f"{r['kind']} {r['seg']}")
             rpm = f"~{cfg.value_at(r['duty']):.0f} {cfg.unit}" if cfg.is_speed else ""
             print(f"[{time.monotonic() - t0:7.1f} / {total:.0f} s] c{cm.fmt_duty(r['duty'])} {rpm:>12}  "
                   f"{r['kind']:<4} {r['seg']}")
@@ -116,7 +116,7 @@ def execute(rows, cfg, link, song=False, reset=True):
     finally:
         try:
             if reset:
-                link.send(f"c{cm.fmt_duty(cfg.rest_duty)}")
+                link.send(f"c{cm.fmt_duty(cfg.rest_duty)}", note="rest (end of program)")
                 print(f"Motor sent back to rest (c{cm.fmt_duty(cfg.rest_duty)}).")
         except Exception as exc:
             print(f"!! could not send the rest command: {exc}  -> STOP THE MOTOR MANUALLY")

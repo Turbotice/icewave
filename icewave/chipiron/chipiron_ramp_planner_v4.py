@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-chipiron_ramp_planner_v3.py -- plan a staircase ramp (linear or log) in rpm, rad/s or in % (motor command)
-and save it as CSV for chipiron_run_v3.py.  
+chipiron_ramp_planner_v4.py -- plan a staircase ramp (linear or log) in rpm, rad/s or in % (motor command)
+and save it as CSV for chipiron_run_v4.py.  
 
 WHAT IT DOES
   * loads the ESCON .edc (or reuses the config exported by the session) to convert rpm <-> duty %, and prints
@@ -12,10 +12,10 @@ WHAT IT DOES
   * warns if a plateau cannot be reached with the ESCON speed ramp, if points fall outside 10..90 %, or if
     rounding the duty merges points;
   * asks whether to save it as CSV, and where. The file name contains the key parameters of ramp and mapping.
-    The CSV is read by chipiron_run_v3.py (mode load_ramp_planner, or --csv ... --yes).
+    The CSV is read by chipiron_run_v4.py (mode load_ramp_planner, or --csv ... --yes).
 
 DEPENDENCIES   chipiron_helpers_v3.py (-> escon_edc_v3.py), numpy.
-USED BY        chipiron_run_v3.py (reads the CSV). The session script can pass such a CSV too ("reuse a CSV").
+USED BY        chipiron_run_v4.py (reads the CSV). The session script can pass such a CSV too ("reuse a CSV").
 
 OPTIONS  (anything not given on the command line is asked)
   --edc FILE      ESCON .edc (ignored when called from the session)
@@ -30,16 +30,16 @@ OPTIONS  (anything not given on the command line is asked)
 
 EXAMPLES  (use `py` on Windows, `python3` on Linux)
   # fully interactive
-  py chipiron_ramp_planner_v3.py
+  py chipiron_ramp_planner_v4.py
   # logarithmic ramp 10 -> 500 rpm, 12 plateaus of 60 s, saved in ramps/ without any question
-  py chipiron_ramp_planner_v3.py --edc parameters_Sep26.edc --unit rpm --type log --start 10 --end 500 \\
+  py chipiron_ramp_planner_v4.py --edc parameters_Sep26.edc --unit rpm --type log --start 10 --end 500 \\
         --points 12 --time 60 --folder ramps
   # linear ramp in rad/s
-  py chipiron_ramp_planner_v3.py --unit rad/s --type linear --start 1 --end 40 --points 10 --time 30
+  py chipiron_ramp_planner_v4.py --unit rad/s --type linear --start 1 --end 40 --points 10 --time 30
   # ramp directly in % duty (motor command), only look at it
-  py chipiron_ramp_planner_v3.py --unit % --start 52 --end 80 --points 8 --time 20 --no-save
+  py chipiron_ramp_planner_v4.py --unit % --start 52 --end 80 --points 8 --time 20 --no-save
   # then run it
-  py chipiron_run_v3.py --csv ramps/<file>.csv --yes
+  py chipiron_run_v4.py --csv ramps/<file>.csv --yes
 """
 import argparse
 import math
@@ -48,8 +48,8 @@ from pathlib import Path
 
 import numpy as np
 
-import chipiron_helpers_v3 as cm
-from chipiron_helpers_v3 import ask, ask_float, ask_int, ask_yn
+import chipiron_helpers_v4 as cm
+from chipiron_helpers_v4 import ask, ask_float, ask_int, ask_yn
 
 UNITS = {"rpm": "rpm", "%": "pct", "rad/s": "rads"}     # unit -> token used in the file name
 
@@ -169,7 +169,7 @@ def main():
             "end": f"{v1:g}", "n_points": n, "time_per_point_s": f"{T:g}"}
     cm.write_plan_csv(path, rows, cfg, meta)
     print(f"Saved: {path.resolve()}")
-    print("Run it with:  py chipiron_run_v3.py --csv", f'"{path}"', "--yes")
+    print("Run it with:  py chipiron_run_v4.py --csv", f'"{path}"', "--yes")
 
 
 if __name__ == "__main__":

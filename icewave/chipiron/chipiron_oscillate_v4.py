@@ -1,5 +1,5 @@
 """
-chipiron_oscillate_v3.py -- send a sinusoidal speed command to Chipiron. /!\ LORA NOT TESTED.
+chipiron_oscillate_v4.py -- send a sinusoidal speed command to Chipiron. /!\ LORA NOT TESTED.
     speed(t) = mean + amp * sin(2*pi*f*t)        realised as a slowly varying PWM duty cycle
 
 TWO MODES (--mode)
@@ -53,7 +53,7 @@ import subprocess
 import sys
 import time
 
-import chipiron_helpers_v3 as cm
+import chipiron_helpers_v4 as cm
 
 SONG = "test.mp3"
 
@@ -138,7 +138,8 @@ def main(args):
     time.sleep(2)
     try:
         if args.mode == "firmware":
-            link.send(f"o{mean_duty:.2f},{abs(amp_duty):.2f},{args.freq:.4f}")
+            link.send(f"o{mean_duty:.2f},{abs(amp_duty):.2f},{args.freq:.4f}",
+                      note=f"sine mean {args.mean_rpm:g} rpm, amp {args.amp_rpm:g} rpm, {args.freq:g} Hz, {args.cycles:g} cycles")
             time.sleep(duration)                      # the Arduino does the rest
         else:
             t0 = time.monotonic()
@@ -146,7 +147,7 @@ def main(args):
             while time.monotonic() - t0 < duration:
                 t = time.monotonic() - t0
                 duty = mean_duty + amp_duty * math.sin(2 * math.pi * args.freq * t)
-                link.send(f"c{cm.fmt_duty(cm.q(duty))}")
+                link.send(f"c{cm.fmt_duty(cm.q(duty))}", note="stream sine")
                 k += 1
                 time.sleep(max(0.0, t0 + k * args.dt - time.monotonic()))
     except KeyboardInterrupt:
@@ -154,7 +155,7 @@ def main(args):
     finally:
         # Always return to ~0 rpm, even on Ctrl-C or an error.
         try:
-            link.send("x" if args.mode == "firmware" else f"c{cm.fmt_duty(cfg.rest_duty)}")
+            link.send("x" if args.mode == "firmware" else f"c{cm.fmt_duty(cfg.rest_duty)}", note="rest (end)")
         except Exception as exc:
             print("Rest command failed - check the motor manually!", exc)
         link.stop()

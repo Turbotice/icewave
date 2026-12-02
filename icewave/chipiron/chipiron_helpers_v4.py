@@ -1,5 +1,5 @@
 """
-chipiron_helpers_v3.py -- shared helpers of the Chipiron motor suite (v3). 
+chipiron_helpers_v4.py -- shared helpers of the Chipiron motor suite (v3). 
 
 WHAT IT PROVIDES
   * MotorConfig        PWM duty (%) <-> speed (rpm) mapping, rest duty, ESCON speed-ramp limits, motor type...
@@ -56,6 +56,7 @@ from urllib.parse import quote
 # ------------------------------------------------------------------ constants
 ENV_CFG = "CHIPIRON_MOTOR_CFG"              # JSON motor config handed over by the session
 ENV_IP = "CHIPIRON_PHONE_IP"                # phone IP handed over by the session
+ENV_LOG = "CHIPIRON_INPUT_LOG"              # CSV where every command sent is logged (set by the session)
 PHONE_PORT = 8080                           # Gobannos HTTP port (same as connect_v3.PORT)
 DEFAULT_PHONE_IP = "10.153.247.36"          # used when neither --phone-ip nor CHIPIRON_PHONE_IP is given
 #                                             (= connect_v3 with IP_PREFIX "10", network 247, phone 36)
@@ -116,6 +117,32 @@ def fmt_duty(duty):
 def hw_duty(duty):
     """Duty cycle really produced by the Arduino: analogWrite(PWM, round(duty*255/100)) -> steps of 0.39 %."""
     return int(float(duty) * PWM_COUNTS / 100 + 0.5) * 100.0 / PWM_COUNTS
+
+
+# ------------------------------------------------------------------ log of the commands sent (the "input")
+INPUT_LOG_COLUMNS = ["t_unix_s", "datetime", "command", "ok", "source", "note"]
+
+
+def log_command(raw, ok=True, source="", note="", path=None):
+    """Append one command to the input log (file given by env CHIPIRON_INPUT_LOG, set by the session).
+    Does nothing when no log is defined (script run alone). Never raises: a log problem must not stop the motor
+    program. t_unix_s = laptop clock when the command is sent (use it to align with the phone data)."""
+    path = path or os.environ.get(ENV_LOG)
+    if not path:
+        return
+    try:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        new = not p.exists() or p.stat().st_size == 0
+        now = time.time()
+        with open(p, "a", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            if new:
+                w.writerow(INPUT_LOG_COLUMNS)
+            w.writerow([f"{now:.3f}", datetime.fromtimestamp(now).isoformat(timespec="milliseconds"),
+                        raw, int(bool(ok)), source, note])
+    except OSError as exc:
+        print(f"(input log not written: {exc})")
 
 
 # ------------------------------------------------------------------ motor configuration
@@ -333,13 +360,19 @@ class HttpLink:
             return
         self._get("/start")
 
-    def send(self, raw):
-        """Send one Arduino command. ',' and '.' are kept literal: the phone server does not decode '%2C',
+    def send(self, raw, note=""):
+        """Send one Arduino command (logged in the input log). ',' and '.' are kept literal: the phone server does not decode '%2C',
         so the Arduino would never see the commas of 'o<mean>,<amp>,<freq>'."""
         encoded = quote(raw, safe=",.")
         if self.verbose:
             print(f"Sending Arduino command: {raw!r}  (URL path: /usb-cmd/{encoded})")
-        return self._get(f"/usb-cmd/{encoded}")
+        try:
+            body = self._get(f"/usb-cmd/{encoded}")
+        except Exception:
+            log_command(raw, ok=False, source=self.name, note=note)
+            raise
+        log_command(raw, ok=True, source=self.name, note=note)
+        return body
 
     def stop(self):
         if not self.record:
@@ -365,10 +398,11 @@ class LoraLink:
     def start(self):
         print("LoRa link: start the acquisition on the phone yourself.")
 
-    def send(self, raw):
+    def send(self, raw, note=""):
         self.ser.write((raw + "\n").encode())
         reply = self.ser.readline().decode(errors="replace").strip()
         print("bridge:", reply)
+        log_command(raw, ok=True, source=self.name, note=note)
         return reply
 
     def stop(self):

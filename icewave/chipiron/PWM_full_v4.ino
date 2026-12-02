@@ -1,5 +1,10 @@
 // =====================================================================
-// PWM_full_v3.ino -- Chipiron Arduino Mega firmware (v3). /!\  LORA not tested.
+// PWM_full_v4.ino -- Chipiron Arduino Mega firmware (v4). /!\  LORA not tested.
+// v4: new command r<mean>,<amp0>,<amp1>,<freq>,<T>[,<shape>] = continuous amplitude sweep (see below);
+//     command buffers enlarged from 32 to 64 characters.
+//     TUNABLE telemetry rate: #define TELEM_PERIOD_MS below (250 = old 4 Hz, 10 = 100 Hz). One 4-byte frame per period,
+//     b2 bit 7 = start-of-frame flag, so the PC decodes ANY period from the bytes alone. Type the same number in
+//     chipiron_session_v6.py (asked at start) / chipiron_decode_v4.py (TELEM_PERIOD_MS).
 //
 // One firmware, two modes chosen at run time (no re-upload needed):
 //   mc -> CONSTANT mode    accepts c<duty>; rest duty 10 %  (0 rpm with a UNIPOLAR ESCON config:
@@ -19,23 +24,30 @@
 //   mc | mo                 select mode (constant / oscillation), go to its rest duty, enable the motor
 //   c<duty>                 constant duty in %, decimals accepted, e.g. c50  c60.5   (both modes)
 //   o<mean>,<amp>,<freq>    sine: duty in %, freq in Hz, e.g. o50,20,0.5      (oscillation mode only)
+//   r<mean>,<amp0>,<amp1>,<freq>,<T>[,<shape>]
+//                           continuous amplitude sweep (oscillation mode only): sine of frequency <freq> Hz around
+//                           <mean> % whose amplitude goes from <amp0> % to <amp1> % in <T> seconds, computed at
+//                           100 Hz (shape 0 = linear (default), 1 = geometric/log, needs amp0, amp1 > 0).
+//                           After T the sine keeps running at <amp1> until x / c / o. Invalid values: ignored.
+//                           e.g. r50.00,2.50,30.00,0.1000,600.0,1
 //   x                       stop: back to the rest duty of the current mode (both modes)
 //   e                       enable the ESCON (DO1 HIGH)
 //   d                       disable the ESCON: duty back to rest, then DO1 LOW (motor coasts, NO braking:
 //                           send x and wait for the ramp first if you want a controlled stop)
-//   Examples:  mo   c60.0   o50.00,20.00,0.2000   x   d   e
+//   Examples:  mo   c60.0   o50.00,20.00,0.2000   r50,2.5,30,0.1,600,1   x   d   e
 //
-// Telemetry (USB serial, 4 bytes every 250 ms):
-//   b1 = ADC(A1) & 0xFF, b2 = ADC(A1) >> 4, b3 = ADC(A2) & 0xFF, b4 = ADC(A2) >> 4
-//   decode: adc = (b2 << 4) | (b1 & 0x0F)     (see chipiron_decode_v3.py)
-//   A1 = ESCON AO1 = actual CURRENT, A2 = ESCON AO2 = actual SPEED. The older comments said the opposite; the variable names telemSpeed / telemCurrent below
-//   were NOT renamed and are therefore swapped: telemSpeed holds A1 (current), telemCurrent holds A2 (speed).
+// Telemetry (USB serial): ONE 4-byte frame every TELEM_PERIOD_MS ms (see the define above):
+//   b1 = ADC(A1) & 0xFF, b2 = (ADC(A1) >> 4) | 0x80, b3 = ADC(A2) & 0xFF, b4 = ADC(A2) >> 4
+//   bit 7 of b2 = START-OF-FRAME FLAG (b2 itself is < 64), so the PC finds the frames from the bytes alone,
+//   whatever the period.  decode: adc = ((b2 & 0x7F) << 4) | (b1 & 0x0F)     (see chipiron_decode_v4.py)
+//   (files recorded with the old firmware have no flag: chipiron_decode_v4.py recognises them automatically)
+//   A1 = ESCON AO1, A2 = ESCON AO2. With the .edc files used so far AO1 = actual SPEED, AO2 = actual CURRENT.
 //
 // Resolution: analogWrite is 8 bit -> duty steps of 100/255 = 0.39 % (~7.8 rpm with 20 rpm/%).
 //
 // Pins: PWM 13 -> ESCON digital input 1 (PWM set value), DO1 52 -> ESCON digital input 2 (enable),
 //       DO2 51 -> direction (ignored by the ESCON as configured), A1 / A2 <- ESCON analog outputs.
-// Used with: chipiron_session_v3.py, chipiron_run_v3.py, chipiron_oscillate_v3.py, mobile_v3.py (usb ...).
+// Used with: chipiron_session_v6.py, chipiron_run_v4.py, chipiron_oscillate_v4.py, chipiron_amp_sweep_v4.py, mobile_v3.py (usb ...).
 // =====================================================================
 
 // ---------------- user switches ----------------
@@ -49,6 +61,11 @@
 #define USE_ACK 1           // 1 = send an acknowledgement frame after each LoRa command
 #define REST_DUTY_CONST 10.0   // constant mode: duty (%) giving 0 rpm for the unipolar mapping
 #define REST_DUTY_OSC   50.0   // oscillation mode: duty (%) giving 0 rpm for bipolar config
+#define TELEM_PERIOD_MS 10     // telemetry period [ms]: 250 = 4 Hz (old rate), 10 = 100 Hz, 5 = 200 Hz. Minimum 2.
+                               // >>> use the SAME number in chipiron_session_v6.py / chipiron_decode_v4.py <<<
+#if TELEM_PERIOD_MS < 2
+  #error "TELEM_PERIOD_MS must be >= 2 ms (4 bytes at 115200 baud + 2 analogRead need ~1 ms)"
+#endif
 // -----------------------------------------------
 
 #include <math.h>
@@ -71,9 +88,9 @@
 #define DO1 52               // ESCON enable (digital input 2)
 #define DO2 51               // direction pin (ignored by ESCON as configured)
 
-const int ai1 = A1;          // first analog telemetry channel (ESCON AO1 = actual current)
-const int ai2 = A2;          // second analog telemetry channel (ESCON AO2 = actual speed)
-// Wiring verified 2026-10-20: A1 <- AO1 (current), A2 <- AO2 (speed) (functions as set in the .edc; re-check if rewired).
+const int ai1 = A1;          // first analog telemetry channel (ESCON AO1 = actual speed in our .edc files)
+const int ai2 = A3;          // second analog telemetry channel (ESCON AO2 = actual current in our .edc files)
+// Wiring: A1 <- AO1 (speed), A2 <- AO2 (current), functions as set in the .edc (checked 2026-11-08 on recorded data; re-check if rewired).
 
 const float DUTY_MIN = 10.0; // ESCON PWM input only accepts 10..90 %
 const float DUTY_MAX = 90.0;
@@ -89,13 +106,17 @@ float ampDuty  = 0.0;        // %
 float freqHz   = 0.0;        // Hz
 float phase    = 0.0;        // rad
 unsigned long lastWave = 0;
+
+// ---- amplitude sweep state (command r) ----
+bool  sweepActive = false;
+float sweepA0 = 0.0, sweepA1 = 0.0;   // start / end amplitude (% duty)
+float sweepDur = 1.0;                 // s
+float sweepT = 0.0;                   // s elapsed since the r command
+bool  sweepLog = false;
 const unsigned long WAVE_PERIOD_MS = 10;     // duty updated at 100 Hz
 
-// ---- telemetry state machine (non-blocking timing) ----
-const unsigned long TELEM_PERIOD_MS = 250;
+// ---- telemetry (non-blocking timing, one frame per TELEM_PERIOD_MS) ----
 unsigned long telemT0 = 0;
-uint8_t telemStage = 0;
-int telemSpeed = 0, telemCurrent = 0;
 
 void writeDuty(float duty) {
   duty = constrain(duty, DUTY_MIN, DUTY_MAX);
@@ -117,6 +138,7 @@ void setMode(uint8_t m) {
   ampDuty = 0.0;
   freqHz = 0.0;
   phase = 0.0;
+  sweepActive = false;
   clampWave();
 }
 
@@ -144,12 +166,14 @@ void applyCommand(char *s) {
     }
   }
   else if (s[0] == 'c') {
+    sweepActive = false;
     meanDuty = atof(s + 1);
     ampDuty = 0.0; 
     freqHz = 0.0;
     clampWave();
   }
   else if (s[0] == 'o' && mode == MODE_OSCILLATION) {   // ignored in constant mode
+    sweepActive = false;
     char *tok = strtok(s + 1, ",");
     if (tok) meanDuty = atof(tok);
     tok = strtok(NULL, ",");
@@ -159,7 +183,32 @@ void applyCommand(char *s) {
     phase = 0.0;                         // start at the mean value, going up
     clampWave();
   }
+  else if (s[0] == 'r' && mode == MODE_OSCILLATION) {   // amplitude sweep, ignored in constant mode
+    float m = meanDuty, a0 = 0, a1 = 0, f = 0, T = 0;
+    int shape = 0;
+    char *tok = strtok(s + 1, ",");
+    if (tok) m = atof(tok);
+    tok = strtok(NULL, ",");  if (tok) a0 = atof(tok);
+    tok = strtok(NULL, ",");  if (tok) a1 = atof(tok);
+    tok = strtok(NULL, ",");  if (tok) f = atof(tok);
+    tok = strtok(NULL, ",");  if (tok) T = atof(tok);
+    tok = strtok(NULL, ",");  if (tok) shape = atoi(tok);
+    if (f > 0.0 && T > 0.0 && a0 >= 0.0 && a1 >= 0.0) {   // otherwise the command is ignored
+      meanDuty = constrain(m, DUTY_MIN, DUTY_MAX);
+      float room = min(meanDuty - DUTY_MIN, DUTY_MAX - meanDuty);
+      sweepA0 = constrain(a0, 0.0, room);
+      sweepA1 = constrain(a1, 0.0, room);
+      freqHz = f;
+      sweepDur = T;
+      sweepT = 0.0;
+      sweepLog = (shape == 1 && sweepA0 > 0.0 && sweepA1 > 0.0);
+      ampDuty = sweepA0;
+      phase = 0.0;                       // start at the mean value, going up
+      sweepActive = true;
+    }
+  }
   else if (s[0] == 'x') {
+    sweepActive = false;
     meanDuty = restDuty; 
     ampDuty = 0.0; 
     freqHz = 0.0;
@@ -168,6 +217,7 @@ void applyCommand(char *s) {
     motorEnabled = true;
   }
   else if (s[0] == 'd') {                // disable the motor, with the command back at rest
+    sweepActive = false;
     meanDuty = restDuty;
     ampDuty = 0.0;
     freqHz = 0.0;
@@ -177,10 +227,10 @@ void applyCommand(char *s) {
 
 void readSerialCommands() {
   if (!Serial.available()) return;
-  delay(5);                                   // let the rest of the message arrive
-  char rec[32];
+  delay(10);                                  // let the rest of the message arrive
+  char rec[64];
   int i = 0;
-  while (Serial.available() && i < 31) rec[i++] = Serial.read();
+  while (Serial.available() && i < 63) rec[i++] = Serial.read();
   rec[i] = '\0';
   while (Serial.available()) Serial.read();  // drop excess buffer junk
   applyCommand(rec);
@@ -195,7 +245,7 @@ void loraInit() {
 
 void loraAck(const char *cmd) {
 #if USE_ACK
-  char m[10], a[10], f[10], frame[80];
+  char m[10], a[10], f[10], frame[128];
   dtostrf(meanDuty, 1, 2, m);
   dtostrf(ampDuty, 1, 2, a);
   dtostrf(freqHz, 1, 4, f);
@@ -228,7 +278,7 @@ void pollLora() {
   char *endTok = strtok(NULL, "\t");
   if (!cmdTok || !endTok || strcmp(endTok, LORA_ENDER) != 0) return;
 
-  char cmd[32];
+  char cmd[64];
   strncpy(cmd, cmdTok, sizeof(cmd) - 1);
   cmd[sizeof(cmd) - 1] = '\0';
   applyCommand(cmd);
@@ -246,6 +296,12 @@ void waveUpdate(unsigned long now) {
   float dt = (now - lastWave) / 1000.0;
   lastWave = now;
 
+  if (sweepActive) {                        // amplitude envelope (continuous sweep)
+    sweepT += dt;
+    float u = sweepT / sweepDur;
+    if (u >= 1.0) { u = 1.0; sweepActive = false; }   // end: amplitude stays at sweepA1
+    ampDuty = sweepLog ? sweepA0 * pow(sweepA1 / sweepA0, u) : sweepA0 + (sweepA1 - sweepA0) * u;
+  }
   if (ampDuty > 0.0 && freqHz > 0.0) {
     phase += 2.0 * PI * freqHz * dt;
     while (phase >= 2.0 * PI) phase -= 2.0 * PI;
@@ -255,27 +311,16 @@ void waveUpdate(unsigned long now) {
   }
 }
 
-// Telemetry state machine (250 ms cycle)
+// Telemetry: one frame every TELEM_PERIOD_MS. Both channels are read back to back (same instant).
 void telemetry(unsigned long now) {
-  unsigned long dt = now - telemT0;
-  if (telemStage == 0) {
-    telemSpeed = analogRead(ai1);                // NB: A1 = CURRENT (name kept, see header)
-    Serial.write((uint8_t)(telemSpeed & 0xFF));
-    telemStage = 1;
-  } else if (telemStage == 1 && dt >= 10) {
-    Serial.write((uint8_t)(telemSpeed >> 4));
-    telemStage = 2;
-  } else if (telemStage == 2 && dt >= 50) {
-    telemCurrent = analogRead(ai2);              // NB: A2 = SPEED (name kept, see header)
-    Serial.write((uint8_t)(telemCurrent & 0xFF));
-    telemStage = 3;
-  } else if (telemStage == 3 && dt >= 60) {
-    Serial.write((uint8_t)(telemCurrent >> 4));
-    telemStage = 4;
-  } else if (telemStage == 4 && dt >= TELEM_PERIOD_MS) {
-    telemT0 += TELEM_PERIOD_MS;
-    telemStage = 0;
-  }
+  if (now - telemT0 < TELEM_PERIOD_MS) return;
+  telemT0 += TELEM_PERIOD_MS;
+  if (now - telemT0 >= TELEM_PERIOD_MS) telemT0 = now;   // fell behind (e.g. delay() while reading a command): resync, no burst
+  int a1 = analogRead(ai1);                              // A1 = SPEED   (ESCON AO1)
+  int a2 = analogRead(ai2);                              // A2 = CURRENT (ESCON AO2)
+  uint8_t frame[4] = { (uint8_t)(a1 & 0xFF), (uint8_t)((a1 >> 4) | 0x80),   // bit 7 = start-of-frame flag
+                       (uint8_t)(a2 & 0xFF), (uint8_t)(a2 >> 4) };
+  Serial.write(frame, 4);
 }
 
 void setup() {

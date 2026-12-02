@@ -15,7 +15,7 @@ COMMAND LINE
 AS A MODULE
     from escon_edc_v3 import load_edc
     edc = load_edc("parameters_Sep26.edc")
-    print(edc.report())                         # full key-parameter summary
+    print(edc.report())                         # full key-parameter summary (incl. speed controller P gains)
     edc.save_summary("D:/ESCON_summaries")      # -> .txt, returns the path
     edc.setpoint_from_duty(50)                  # -> 0 rpm (bipolar mapping)   [duty in %]
     edc.setpoint_from_duty([10, 50, 90])        # -> array([-800., 0., 800.])
@@ -34,8 +34,11 @@ parameter is chosen from the analog-output *function*):
 OFFSET ADJUST 
   The file may hold "Set Value Offset Adjust Fixed Value" (PARAM_SetValueOffsetAdjustFixedValue, written by
   chipiron_patch_edc_v3.py --offset). It only acts if the functionality is enabled in the analog-input
-  execution mask (bit 0x0010). If enabled it is ADDED to the PWM mapping offset (assumption: additive, verify
-  in ESCON Studio); if not enabled it is ignored and a warning says so.
+  execution mask (bit 0x0010). It is a CORRECTION of the controller's hardware offset (e.g. the few rpm left at
+  the rest command): it is recorded (self.offset_adjust) and reported, but it is NOT added to the PWM mapping.
+  The mapping stays "the command c<duty> means <offset + slope*duty> rpm", so the rest duty stays 10 % (unipolar)
+  or 50 % (bipolar) and the session / helpers keep recognising the mapping kind. (Earlier versions added it to
+  the mapping: -23.1 rpm on a unipolar file put "zero" at 10.7 % and the session refused mode mc.)
 """
 from __future__ import annotations
 
@@ -240,7 +243,7 @@ class EsconConfig:
             return None
 
     def _apply_offset_adjust(self, sp):
-        """Include 'Set Value Offset Adjust Fixed Value' in the mapping only if it is enabled in the file."""
+        """Record 'Set Value Offset Adjust Fixed Value' and say whether it is enabled. NOT added to the mapping."""
         adj = self.try_value("PARAM_SetValueOffsetAdjustFixedValue", "SpeedRegulator")
         if not adj:
             return
@@ -251,9 +254,9 @@ class EsconConfig:
         enabled = bool(mask & OFFSET_ADJUST_MASK_BIT)
         self.offset_adjust = (adj, enabled)
         if enabled:
-            sp.offset += adj
-            self._warn(f"offset adjust of {adj:g} rpm is ENABLED: added to the PWM mapping offset "
-                       "(assumed additive, check in ESCON Studio)")
+            self._warn(f"offset adjust of {adj:g} rpm is ENABLED: treated as a correction of the hardware offset, "
+                       "NOT added to the PWM mapping (the 0 rpm command stays c10 / c50). "
+                       "Check in ESCON Studio that the rest command gives ~0 rpm.")
         else:
             self._warn(f"offset adjust fixed value {adj:g} rpm is stored in the file but NOT enabled "
                        f"(analog-input execution mask {mask:#06x}, bit {OFFSET_ADJUST_MASK_BIT:#06x} is 0): "
@@ -278,9 +281,9 @@ class EsconConfig:
     # ---- apply to a decoded Usb DataFrame ----------------------------------
     def apply_to_frame(self, df, wiring=None, vref=5.0):
         """Add physical columns to a decoded Usb DataFrame (needs A1_V / A2_V, see chipiron_decode_v3).
-        wiring: which ESCON output feeds which Arduino pin. Default = wiring verified on 2026-10-20
-        (ESCON Studio, motor held at 600 rpm, compared with the Arduino readings):
-        A1 <- AO1 (actual current), A2 <- AO2 (actual speed). If you rewire, pass wiring explicitly."""
+        wiring: which ESCON output feeds which Arduino pin. Default: A1 <- AO1, A2 <- AO2. Whether that is speed or
+        current comes from the function of each AO in the .edc (AO1 = Actual Speed, AO2 = Actual Current in the
+        files used so far, so A1_speed_rpm / A2_current_A). If you rewire, pass wiring explicitly."""
         wiring = wiring or {"A1": "AO1", "A2": "AO2"}
         labels = {}
         for pin, ao in wiring.items():
@@ -352,13 +355,30 @@ class EsconConfig:
                   f"Polarity              : {self.pwm_polarity()}"]
             if self.offset_adjust:
                 adj, on = self.offset_adjust
-                L.append(f"Offset adjust (fixed) : {adj:g} {sp.unit}, {'ENABLED (included above)' if on else 'NOT enabled (ignored)'}")
+                L.append(f"Offset adjust (fixed) : {adj:g} {sp.unit}, {'ENABLED (NOT included in the mapping above)' if on else 'NOT enabled (ignored)'}")
 
         # ramps
         L += [sub("SPEED RAMP  (speed modes only)"),
               f"Acceleration          : {_g(self.try_value('PARAM_SpeedRampAcceleration'))} rpm/s",
               f"Deceleration          : {_g(self.try_value('PARAM_SpeedRampDeceleration'))} rpm/s",
               f"Deceleration (stop)   : {_g(self.try_value('PARAM_SpeedRampDecelerationStop'))} rpm/s"]
+
+        # speed controller gains (raw integers, no unit; Speed 1 is used with "Current Limiter", Speed 2 with
+        # "Inner Current Control Loop"; chipiron_patch_edc_v3.py --speed-p-gain writes the one in use)
+        def _raw(uid):
+            try:
+                return self.raw(uid)
+            except (KeyError, ValueError, AttributeError):
+                return None
+        ctrl = _raw("PARAM_ModeOfRegulator")
+        in_use = "2" if ctrl == 2 else "1"
+        L += [sub("SPEED CONTROLLER GAINS"),
+              f"Controller mode       : {self.enum_label('PARAM_ModeOfRegulator') or 'n/a'}"
+              f"  -> speed {in_use} regulator in use",
+              f"Speed 1 P gain        : {_g(_raw('PARAM_Speed1RegulatorP_Gain'))}"
+              + ("   <- in use" if in_use == "1" else ""),
+              f"Speed 2 P gain        : {_g(_raw('PARAM_Speed2RegulatorP_Gain'))}"
+              + ("   <- in use" if in_use == "2" else "")]
 
         # analog outputs
         L += [sub("ANALOG OUTPUTS -> ADC conversion  (Vref %.3g V, %d bit)" % (vref, adc_bits))]
